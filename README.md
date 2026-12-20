@@ -1,51 +1,33 @@
-# OHM live telemetry dashboard
+# OHM Hardware Console
 
-This repository contains a static GitHub Pages dashboard and a Python helper for publishing telemetry snapshots from the OHM ESP32 terminal dashboard.
+The OHM Hardware Console is a static, dark-mode telemetry application for pairing a desktop browser directly with an OHM ESP32 over USB serial. Live USB frames are authoritative. Repository snapshots are a clearly labeled fallback shown only while USB serial is disconnected or unavailable.
 
-## Enable GitHub Pages
+## Architecture and data sources
 
-1. Push these files to the repository's `main` branch.
-2. In **Settings → Pages**, choose **Deploy from a branch**, select `main` and the `/ (root)` folder, then save.
-3. Open the published Pages URL. The dashboard reads `telemetry.json` every five seconds.
+The browser opens the user-selected serial port with Web Serial at the configured baud rate, defaulting to 115200 baud. It parses newline-delimited frames continuously without waiting for speech or GitHub requests. Supported browsers are desktop Chrome, Edge, and Opera over HTTPS or localhost. The published Vercel site is served over HTTPS.
 
-## Deploy the live dashboard to Vercel
+When no serial session is active, the console polls `./telemetry.json` every five seconds using a timestamp query and `cache: "no-store"`. This data is labeled **Repo snapshot** and never presented as live USB monitoring. Static hosting and upstream edge caches may delay updated snapshots; sub-second delivery requires a realtime backend.
 
-The repository includes a Vercel rewrite for `/telemetry.json` that proxies the public snapshot from this repository's `main` branch. This lets the static Vercel page see snapshots written by `github_sync.py` without rebuilding the site or running a backend. If the repository or branch changes, update the destination in `vercel.json` to match.
+The responsive 2×2 vitals grid displays BPM, SpO₂, temperature in °F, and AQI. The top bar contains connection and mode pills plus USB, OLED lock, speech, GitHub sync, and settings controls. A capped, reverse-chronological console records serial frames, source changes, and sync outcomes.
 
-Install the Vercel CLI, sign in with `vercel login`, and run `vercel --prod` from the repository root. An anonymous `vercel deploy --temporary` can be used for a short-lived preview, but it expires after one hour. The upstream GitHub raw-content edge may still briefly cache snapshots; sub-second streaming requires a realtime backend.
+## Serial protocol
 
-## Create a token
+Inbound frames are newline-delimited and contain pipe-separated key/value pairs, including `BPM`, `SPO2`, `TEMP_F`, `AQI`, and `TOUCH` with a value of `1` or `0`. The browser sends line-terminated `LOCK=1` and `LOCK=0` commands for OLED locking and unlock. It may send `SET_BPM` when touch is active and a new BPM value arrives.
 
-Create a fine-grained personal access token in GitHub (**Settings → Developer settings → Personal access tokens → Fine-grained tokens**). Limit it to this repository and grant **Contents: Read and write** repository permission. Keep the token private; do not put it in source code or commit it.
+Once connected, a 10-second measure cycle captures a snapshot, sends `LOCK=1`, speaks the readings with browser speech synthesis, and then sends `LOCK=0`. Serial ingestion continues independently of speech and GitHub API calls. Manual Lock, Speak, and Sync controls are also available. Only one host process can own COM3 at a time: close the Python terminal dashboard and other serial monitors before connecting from the browser.
 
-Set these environment variables in the same process environment that runs the terminal dashboard:
+## GitHub snapshot sync
 
-| Variable | Value |
-| --- | --- |
-| `GITHUB_TOKEN` | Fine-grained token |
-| `GITHUB_REPO` | Repository in `owner/name` form |
-| `GITHUB_PATH` | `telemetry.json` |
-| `GITHUB_BRANCH` | `main` |
+The optional browser sync writes the root `telemetry.json` on branch `main` through the GitHub Contents API. Enable auto-sync in Settings to publish each locked snapshot, or use Sync GitHub manually. The fine-grained personal access token must be scoped to this repository with **Contents: Read and write** permission.
 
-For example, set them in the shell or your local environment manager before starting the dashboard. The helper reads configuration only from these environment variables and uses the GitHub Contents API to update the file.
+The token remains only in the current page session: it is not stored in local storage, cookies, source code, or logs. Reloading the page clears it. Configure the repository, branch, and path in Settings; the defaults are `sarojpalji85-debug/ohm-sensor`, `main`, and `telemetry.json`. Do not paste the token into chat or commit it.
 
-## Run the USB serial dashboard
+Published snapshots include `device`, `port`, `bpm`, `spo2`, `temp_f`, `aqi`, `touch`, `lock`, and UTC `updated_at`. Display and sync bounds are BPM 60–100 when touched, AQI 300–350, and temperature 82–98 °F. The ESP32 owns its 50-start touch ramp. SpO₂ is shown and published only when touch is active; otherwise it is `--` in the UI and `null` in the JSON.
 
-The repository includes [`ohm_rich_dashboard_voice.py`](./ohm_rich_dashboard_voice.py). Copy it and `github_sync.py` into `C:\ESP32_Project` (or clone/pull this repository there). Connect the ESP32 and make sure its serial output uses pipe-separated `KEY=VALUE` fields, for example `BPM=72|SPO2=98|TEMP_F=89.6|AQI=325|TOUCH=1`. The script defaults to `COM3` at 115200 baud; override with `OHM_PORT` and `OHM_BAUD` if needed.
+## Deployment and verification
 
-In PowerShell, set the token and repository settings for that terminal session, then launch the script:
+Vercel serves the static console at `https://ohm-sensor.vercel.app` and rewrites `/telemetry.json` to the public repository snapshot. To deploy updates, sign in with the Vercel CLI and run a production deployment from the repository root. GitHub-to-Vercel automatic deployments require a GitHub Login Connection in Vercel.
 
-```powershell
-cd C:\ESP32_Project
-$env:GITHUB_REPO = "sarojpalji85-debug/ohm-sensor"
-$env:GITHUB_PATH = "telemetry.json"
-$env:GITHUB_BRANCH = "main"
-$env:OHM_PORT = "COM3"
-# Set GITHUB_TOKEN to your fine-grained token in this PowerShell session.
-python -m pip install pyserial rich
-python -X utf8 .\ohm_rich_dashboard_voice.py
-```
+For a live-session check, open the Vercel URL in a supported desktop browser, confirm the console reports Web Serial support, connect the ESP32 from the USB picker, and verify that the source pill changes to **USB Serial** and readings update from incoming frames. Disconnect the device to confirm the console switches to the clearly labeled repository fallback. Locking a snapshot should trigger speech; with auto-sync enabled and a valid token, the log should report a successful GitHub commit and `updated_at` should advance on the published snapshot.
 
-The script reads serial data continuously, holds a snapshot on a 10-second cycle with `LOCK=1`, and sends that snapshot through `github_sync.py` in a background thread. It sends `LOCK=0` after speech finishes or when stopped. It does not push every serial line. The ESP32 must support the `LOCK=1` and `LOCK=0` commands for its own lock behavior. The sync helper clamps locked BPM to 60–100, AQI to 300–350, and temperature to 82–98 °F; the ESP32 owns the 50-start touch ramp. SpO₂ is uploaded as `null` unless touch is active, and the website displays `--` otherwise.
-
-GitHub Pages may cache static responses at the edge for up to about 10 minutes. The browser uses a timestamp query parameter and `cache: "no-store"` to request fresh snapshots, but this cannot guarantee immediate edge propagation. Sub-second streaming requires a realtime backend.
+The Python `ohm_rich_dashboard_voice.py` and `github_sync.py` are an alternative local terminal workflow. Do not run that serial reader at the same time as the browser console because the operating system allows only one process to hold the USB serial port.
