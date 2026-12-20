@@ -88,13 +88,9 @@ void drawLoadingScreen() {
 }
 
 void drawGridDashboard(long irValue, int aqiValue, float tempF, float spo2) {
-  if (!oledOk || oledLocked) return;
+  if (!oledOk) return;
 
   Wire.setClock(100000);
-  u8g2.clearBuffer();
-  u8g2.drawHLine(0, 32, 128);
-  u8g2.drawVLine(64, 0, 64);
-
   int displayBpm = -1;
   if (touchDetected && dashBpm > 0 && millis() - lastDashBpmMs < 3000) {
     displayBpm = dashBpm;
@@ -102,6 +98,33 @@ void drawGridDashboard(long irValue, int aqiValue, float tempF, float spo2) {
     displayBpm = beatAvg;
   }
   if (displayBpm > 0) displayBpm = constrain(displayBpm, 60, 100);
+
+  if (oledLocked) {
+    u8g2.setDrawColor(0);
+    u8g2.drawBox(1, 1, 62, 30);
+    u8g2.drawBox(65, 33, 62, 30);
+    u8g2.setDrawColor(1);
+    u8g2.setFont(u8g2_font_6x10_tf);
+    u8g2.drawStr(4, 10, "BPM");
+    u8g2.setFont(u8g2_font_ncenB12_tr);
+    char bpmBuffer[8];
+    if (displayBpm > 0) snprintf(bpmBuffer, sizeof(bpmBuffer), "%d", displayBpm);
+    else snprintf(bpmBuffer, sizeof(bpmBuffer), "--");
+    u8g2.drawStr(8, 28, bpmBuffer);
+    u8g2.setFont(u8g2_font_6x10_tf);
+    u8g2.drawStr(68, 42, "SpO2");
+    u8g2.setFont(u8g2_font_ncenB12_tr);
+    char spo2Buffer[8];
+    if (touchDetected && !isnan(spo2)) snprintf(spo2Buffer, sizeof(spo2Buffer), "%.0f%%", spo2);
+    else snprintf(spo2Buffer, sizeof(spo2Buffer), "--%%");
+    u8g2.drawStr(72, 60, spo2Buffer);
+    u8g2.sendBuffer();
+    return;
+  }
+
+  u8g2.clearBuffer();
+  u8g2.drawHLine(0, 32, 128);
+  u8g2.drawVLine(64, 0, 64);
 
   u8g2.setFont(u8g2_font_6x10_tf);
   u8g2.drawStr(4, 10, "BPM");

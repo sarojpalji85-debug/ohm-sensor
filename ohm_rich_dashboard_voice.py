@@ -27,7 +27,7 @@ except ImportError:
 PORT = os.environ.get("OHM_PORT", "COM3")
 BAUD = int(os.environ.get("OHM_BAUD", "115200"))
 MEASURE_SECONDS = 15.0
-VOICE_ENABLED = os.environ.get("OHM_VOICE", "1") != "0"
+VOICE_ENABLED = os.environ.get("OHM_VOICE", "0") == "1"
 
 _console = Console() if Console is not None else None
 _number_pattern = re.compile(r"-?\d+(?:\.\d+)?")
@@ -171,6 +171,7 @@ def main() -> None:
     status = {"github": "IDLE"}
     worker = {"thread": None}
     speech_done = threading.Event()
+    speech_done.set()
     last_snapshot = time.monotonic()
 
     try:
@@ -194,46 +195,39 @@ def main() -> None:
 
 
 def _run_loop(connection, state, status, worker, speech_done, last_snapshot, live) -> None:
-    locked = False
     serial_status = "ONLINE"
     last_sent_bpm = None
     while True:
-        if not locked:
-            try:
-                line = connection.readline().decode("utf-8", errors="replace").strip()
-            except (OSError, serial.SerialException) as error:
-                serial_status = f"READ ERROR: {error}"
-                line = ""
-            if line:
-                serial_status = "ONLINE"
-                _update_state(state, parse_ohm_line(line))
-                if not state["touch"]:
-                    last_sent_bpm = None
-                elif state["bpm"] is not None and state["bpm"] != last_sent_bpm:
-                    _send_command(connection, f"SET_BPM={state['bpm']}")
-                    last_sent_bpm = state["bpm"]
+        try:
+            line = connection.readline().decode("utf-8", errors="replace").strip()
+        except (OSError, serial.SerialException) as error:
+            serial_status = f"READ ERROR: {error}"
+            line = ""
+        if line:
+            serial_status = "ONLINE"
+            _update_state(state, parse_ohm_line(line))
+            if not state["touch"]:
+                last_sent_bpm = None
+            elif state["bpm"] is not None and state["bpm"] != last_sent_bpm:
+                _send_command(connection, f"SET_BPM={state['bpm']}")
+                last_sent_bpm = state["bpm"]
 
         now = time.monotonic()
-        if not locked and now - last_snapshot >= MEASURE_SECONDS:
+        if now - last_snapshot >= MEASURE_SECONDS:
             snapshot = state.copy()
-            _send_command(connection, "LOCK=1")
-            locked = True
-            speech_done.clear()
+            last_snapshot = now
             _start_sync(snapshot, PORT, status, worker)
-            bpm = snapshot["bpm"] if snapshot["bpm"] is not None else "no reading"
-            temp = snapshot["temp_f"] if snapshot["temp_f"] is not None else "no reading"
-            _speak_async(
-                f"BPM {bpm}, oxygen {snapshot['spo2'] if snapshot['touch'] else 'no reading'}, "
-                f"temperature {temp} Fahrenheit, air quality {snapshot['aqi']}.",
-                speech_done,
-            )
+            if VOICE_ENABLED and speech_done.is_set():
+                speech_done.clear()
+                bpm = snapshot["bpm"] if snapshot["bpm"] is not None else "no reading"
+                temp = snapshot["temp_f"] if snapshot["temp_f"] is not None else "no reading"
+                _speak_async(
+                    f"BPM {bpm}, oxygen {snapshot['spo2'] if snapshot['touch'] else 'no reading'}, "
+                    f"temperature {temp} Fahrenheit, air quality {snapshot['aqi']}.",
+                    speech_done,
+                )
 
-        if locked and speech_done.is_set():
-            _send_command(connection, "LOCK=0")
-            locked = False
-            last_snapshot = time.monotonic()
-
-        mode = "LOCKED (SPEAKING)" if locked else "MEASURING"
+        mode = "SPEAKING" if not speech_done.is_set() else "MEASURING"
         if live is not None:
             live.update(_dashboard_table(state, mode, status["github"], serial_status))
         else:

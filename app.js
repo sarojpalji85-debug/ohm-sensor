@@ -64,9 +64,8 @@ let sessionToken = "";
 let isLocked = false;
 let isSpeaking = false;
 let lockedSnapshot = null;
-let cycleRunning = false;
 let syncInProgress = false;
-let nextCycleAt = 0;
+let nextSnapshotAt = 0;
 let lastFrameAt = 0;
 let lastFallbackUpdatedAt = "";
 let lastSnapshotError = "";
@@ -243,8 +242,22 @@ function formatTime(value) {
 }
 
 function currentReadings() {
+  if (source === "serial") {
+    if (!isLocked || !lockedSnapshot) return liveState;
+    return {
+      ...lockedSnapshot,
+      bpm: liveState.bpm,
+      spo2: liveState.spo2,
+      touch: liveState.touch,
+      updated_at: liveState.updated_at,
+      max30105_ok: liveState.max30105_ok,
+      red: liveState.red,
+      ir: liveState.ir,
+      beats: liveState.beats,
+      spo2_samples: liveState.spo2_samples,
+    };
+  }
   if (isLocked && lockedSnapshot) return lockedSnapshot;
-  if (source === "serial") return liveState;
   if (source === "repo" && fallbackState) return fallbackState;
   return EMPTY_STATE;
 }
@@ -317,7 +330,7 @@ function render() {
 
   elements.connect.disabled = !serialAvailable || serialConnected;
   elements.disconnect.disabled = !serialConnected;
-  elements.lock.disabled = !serialConnected || cycleRunning;
+  elements.lock.disabled = !serialConnected;
   elements.lock.textContent = isLocked ? "Unlock OLED" : "Lock OLED";
   elements.speak.disabled = !hasData;
   elements.sync.disabled = !hasData || syncInProgress;
@@ -390,7 +403,7 @@ async function connectUSB() {
     lastFrameAt = 0;
     resetECG();
     ecgStreamStartedAt = Date.now();
-    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
+    nextSnapshotAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", `Connected at ${baudRate} baud. Waiting for telemetry frames.`);
     render();
     serialReadTask = readSerial(port);
@@ -494,7 +507,6 @@ async function lockOLED() {
     await sendCommand("LOCK=1");
     isLocked = true;
     lockedSnapshot = makeSnapshot(liveState, true);
-    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", "Locked telemetry snapshot captured.");
     render();
     return lockedSnapshot;
@@ -519,7 +531,6 @@ async function unlockOLED() {
   } finally {
     isLocked = false;
     lockedSnapshot = null;
-    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     render();
   }
 }
@@ -553,32 +564,6 @@ function speakSnapshot(state = currentReadings()) {
     window.speechSynthesis.speak(utterance);
     log("usb", "Speaking current snapshot.");
   });
-}
-
-async function runAutomaticCycle() {
-  if (cycleRunning || !serialPort || isLocked) return;
-  cycleRunning = true;
-  try {
-    const snapshot = await lockOLED();
-    if (!snapshot) return;
-    await speakAndRelease(snapshot);
-  } catch (error) {
-    log("error", `Locked cycle failed: ${error.message}`);
-    if (serialPort && isLocked) await unlockOLED();
-  } finally {
-    cycleRunning = false;
-    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
-  }
-}
-
-async function speakAndRelease(snapshot) {
-  if (elements.autoSync.checked) {
-    void syncSnapshot(snapshot);
-  } else {
-    log("sync", "Auto-sync is off; snapshot remains local to this session.");
-  }
-  await speakSnapshot(snapshot);
-  if (serialPort && isLocked) await unlockOLED();
 }
 
 function encodeBase64(text) {
@@ -737,25 +722,11 @@ elements.lock.addEventListener("click", async () => {
     await unlockOLED();
     return;
   }
-  if (cycleRunning) return;
-  cycleRunning = true;
-  try {
-    const snapshot = await lockOLED();
-    if (snapshot) await speakAndRelease(snapshot);
-  } catch (error) {
-    log("error", `Manual lock cycle failed: ${error.message}`);
-    if (serialPort && isLocked) await unlockOLED();
-  } finally {
-    cycleRunning = false;
-    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
-    render();
-  }
+  await lockOLED();
 });
-elements.speak.addEventListener("click", () => {
-  void speakSnapshot(isLocked && lockedSnapshot ? lockedSnapshot : currentReadings());
-});
+elements.speak.addEventListener("click", () => void speakSnapshot(currentReadings()));
 elements.sync.addEventListener("click", () => {
-  void syncSnapshot(isLocked && lockedSnapshot ? lockedSnapshot : makeSnapshot(currentReadings(), isLocked));
+  void syncSnapshot(makeSnapshot(currentReadings(), isLocked));
 });
 elements.settings.addEventListener("click", () => {
   const open = elements.settingsPanel.hidden;
@@ -801,8 +772,9 @@ window.setInterval(() => {
   ) {
     requestECGStream();
   }
-  if (serialPort && !isLocked && !cycleRunning && Date.now() >= nextCycleAt) {
-    void runAutomaticCycle();
+  if (serialPort && elements.autoSync.checked && now >= nextSnapshotAt) {
+    nextSnapshotAt = now + MEASURE_INTERVAL_MS;
+    void syncSnapshot(makeSnapshot(liveState, false));
   }
   render();
 }, 250);
