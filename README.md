@@ -29,29 +29,23 @@ Set these environment variables in the same process environment that runs the te
 
 For example, set them in the shell or your local environment manager before starting the dashboard. The helper reads configuration only from these environment variables and uses the GitHub Contents API to update the file.
 
-## Wire in the terminal dashboard
+## Run the USB serial dashboard
 
-`ohm_rich_dashboard_voice.py` is not present in this repository. In that local script, import the helper and call it from the existing 10-second speech-snapshot path only when the sensor is locked (`LOCK=1`), not from the 100 ms serial-read loop:
+The repository includes [`ohm_rich_dashboard_voice.py`](./ohm_rich_dashboard_voice.py). Copy it and `github_sync.py` into `C:\ESP32_Project` (or clone/pull this repository there). Connect the ESP32 and make sure its serial output uses pipe-separated `KEY=VALUE` fields, for example `BPM=72|SPO2=98|TEMP_F=89.6|AQI=325|TOUCH=1`. The script defaults to `COM3` at 115200 baud; override with `OHM_PORT` and `OHM_BAUD` if needed.
 
-```python
-from github_sync import sync_telemetry_to_github
+In PowerShell, set the token and repository settings for that terminal session, then launch the script:
 
-# In the existing 10-second LOCK=1 speech snapshot path:
-if lock == 1 and snapshot_is_due:
-    payload = {
-        "device": device,
-        "port": "COM3",
-        "bpm": bpm,
-        "spo2": spo2,
-        "temp_f": temp_f,
-        "aqi": aqi,
-        "touch": touch,
-        "lock": lock,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    sync_telemetry_to_github(payload)
+```powershell
+cd C:\ESP32_Project
+$env:GITHUB_REPO = "sarojpalji85-debug/ohm-sensor"
+$env:GITHUB_PATH = "telemetry.json"
+$env:GITHUB_BRANCH = "main"
+$env:OHM_PORT = "COM3"
+# Set GITHUB_TOKEN to your fine-grained token in this PowerShell session.
+python -m pip install pyserial rich
+python -X utf8 .\ohm_rich_dashboard_voice.py
 ```
 
-Use the snapshot variables and existing 10-second timing mechanism from the local script. Calls are therefore limited to locked speech snapshots rather than every serial tick. The sync helper clamps locked BPM to 60–100, AQI to 300–350, and temperature to 82–98 °F. The ESP32 owns the 50-start touch ramp; the web dashboard displays the locked/synced BPM range. SpO₂ is published as `null` unless `touch` is true, and the dashboard displays `--` unless touched.
+The script reads serial data continuously, holds a snapshot on a 10-second cycle with `LOCK=1`, and sends that snapshot through `github_sync.py` in a background thread. It sends `LOCK=0` after speech finishes or when stopped. It does not push every serial line. The ESP32 must support the `LOCK=1` and `LOCK=0` commands for its own lock behavior. The sync helper clamps locked BPM to 60–100, AQI to 300–350, and temperature to 82–98 °F; the ESP32 owns the 50-start touch ramp. SpO₂ is uploaded as `null` unless touch is active, and the website displays `--` otherwise.
 
 GitHub Pages may cache static responses at the edge for up to about 10 minutes. The browser uses a timestamp query parameter and `cache: "no-store"` to request fresh snapshots, but this cannot guarantee immediate edge propagation. Sub-second streaming requires a realtime backend.
