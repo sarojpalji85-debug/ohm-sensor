@@ -161,8 +161,12 @@ function render() {
   elements.aqi.textContent = aqi === null ? "--" : String(aqi);
 
   const originHint = source === "repo" ? "Repository snapshot · fallback only" : "USB sensor";
-  elements.bpmHint.textContent = state.touch ? `${originHint} · display range 60–100` : "Waiting for touch sensor";
-  elements.spo2Hint.textContent = state.touch ? originHint : "Touch required";
+  elements.bpmHint.textContent = state.touch
+    ? (bpm === null ? "Touch detected · waiting for valid beats" : `${originHint} · display range 60–100`)
+    : (source === "serial" && lastFrameAt ? "TOUCH=0 · check finger placement and IR in log" : "Waiting for touch sensor");
+  elements.spo2Hint.textContent = state.touch
+    ? (spo2 === null ? "Estimating · experimental, not medical-grade" : "Experimental estimate · not medical-grade")
+    : "Touch required · estimate unavailable";
 
   elements.connect.disabled = !serialAvailable || serialConnected;
   elements.disconnect.disabled = !serialConnected;
