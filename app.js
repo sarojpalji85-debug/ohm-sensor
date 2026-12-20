@@ -49,7 +49,9 @@ const EMPTY_STATE = {
 };
 
 const MEASURE_INTERVAL_MS = 15_000;
-const ECG_BUFFER_SIZE = 400;
+const ECG_BUFFER_SIZE = 200;
+const ECG_STREAM_TIMEOUT_MS = 20_000;
+const ECG_STREAM_RETRY_MS = 2_000;
 const serialAvailable = window.isSecureContext && "serial" in navigator;
 let serialPort = null;
 let serialReader = null;
@@ -72,6 +74,9 @@ let logEntries = 0;
 const ecgSamples = [];
 let ecgLeadsConnected = false;
 let lastEcgSampleAt = 0;
+let ecgStreamStartedAt = 0;
+let lastEcgStreamRequestAt = 0;
+let ecgStreamWriteErrorLogged = false;
 let ecgDrawPending = false;
 
 function log(kind, message) {
@@ -101,8 +106,10 @@ function updateECGStatus() {
   const age = Date.now() - lastEcgSampleAt;
   let message = "Connect USB to view raw ECG samples";
   let live = false;
-  if (source === "serial" && !lastEcgSampleAt) {
-    message = "Waiting for ECG stream · reconnect with updated firmware";
+  if (source === "serial" && !lastEcgSampleAt && Date.now() - ecgStreamStartedAt >= ECG_STREAM_TIMEOUT_MS) {
+    message = "No ECG stream after 20 seconds · update firmware";
+  } else if (source === "serial" && !lastEcgSampleAt) {
+    message = "Starting ECG stream · waiting up to 20 seconds";
   } else if (source === "serial" && age > 750) {
     message = "No recent ECG samples";
   } else if (source === "serial" && !ecgLeadsConnected) {
@@ -188,6 +195,9 @@ function resetECG() {
   ecgSamples.length = 0;
   ecgLeadsConnected = false;
   lastEcgSampleAt = 0;
+  ecgStreamStartedAt = 0;
+  lastEcgStreamRequestAt = 0;
+  ecgStreamWriteErrorLogged = false;
   scheduleECGDraw();
 }
 
@@ -377,11 +387,12 @@ async function connectUSB() {
     fallbackState = null;
     lastFrameAt = 0;
     resetECG();
+    ecgStreamStartedAt = Date.now();
     nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", `Connected at ${baudRate} baud. Waiting for telemetry frames.`);
     render();
     serialReadTask = readSerial(port);
-    void sendCommand("ECG_STREAM=1").catch((error) => log("error", `Could not enable ECG stream: ${error.message}`));
+    requestECGStream();
   } catch (error) {
     if (error.name !== "NotFoundError") {
       log("error", `USB connection failed: ${error.message}`);
@@ -435,15 +446,26 @@ async function readSerial(port) {
   }
 }
 
-async function sendCommand(command) {
+async function sendCommand(command, shouldLog = true) {
   if (!serialPort?.writable) throw new Error("USB serial is not connected.");
   const writer = serialPort.writable.getWriter();
   try {
     await writer.write(new TextEncoder().encode(`${command}\n`));
-    log("usb", `Sent ${command}`);
+    if (shouldLog) log("usb", `Sent ${command}`);
   } finally {
     writer.releaseLock();
   }
+}
+
+function requestECGStream() {
+  if (!serialPort) return;
+  lastEcgStreamRequestAt = Date.now();
+  void sendCommand("ECG_STREAM=1", false).catch((error) => {
+    if (!ecgStreamWriteErrorLogged) {
+      log("error", `Could not enable ECG stream: ${error.message}`);
+      ecgStreamWriteErrorLogged = true;
+    }
+  });
 }
 
 function makeSnapshot(state = liveState, locked = isLocked) {
@@ -767,6 +789,16 @@ scheduleECGDraw();
 void refreshRepositorySnapshot();
 window.addEventListener("resize", scheduleECGDraw);
 window.setInterval(() => {
+  const now = Date.now();
+  if (
+    serialPort &&
+    !lastEcgSampleAt &&
+    ecgStreamStartedAt &&
+    now - ecgStreamStartedAt < ECG_STREAM_TIMEOUT_MS &&
+    now - lastEcgStreamRequestAt >= ECG_STREAM_RETRY_MS
+  ) {
+    requestECGStream();
+  }
   if (serialPort && !isLocked && !cycleRunning && Date.now() >= nextCycleAt) {
     void runAutomaticCycle();
   }
