@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/telemetry.json",
+      "destination": "https://raw.githubusercontent.com/sarojpalji85-debug/ohm-sensor/main/telemetry.json"
+    }
+  ]
+}

@@ -8,6 +8,12 @@ This repository contains a static GitHub Pages dashboard and a Python helper for
 2. In **Settings → Pages**, choose **Deploy from a branch**, select `main` and the `/ (root)` folder, then save.
 3. Open the published Pages URL. The dashboard reads `telemetry.json` every five seconds.
 
+## Deploy the live dashboard to Vercel
+
+The repository includes a Vercel rewrite for `/telemetry.json` that proxies the public snapshot from this repository's `main` branch. This lets the static Vercel page see snapshots written by `github_sync.py` without rebuilding the site or running a backend. If the repository or branch changes, update the destination in `vercel.json` to match.
+
+Install the Vercel CLI, sign in with `vercel login`, and run `vercel --prod` from the repository root. An anonymous `vercel deploy --temporary` can be used for a short-lived preview, but it expires after one hour. The upstream GitHub raw-content edge may still briefly cache snapshots; sub-second streaming requires a realtime backend.
+
 ## Create a token
 
 Create a fine-grained personal access token in GitHub (**Settings → Developer settings → Personal access tokens → Fine-grained tokens**). Limit it to this repository and grant **Contents: Read and write** repository permission. Keep the token private; do not put it in source code or commit it.
