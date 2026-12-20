@@ -16,13 +16,19 @@ Inbound frames are newline-delimited and contain pipe-separated key/value pairs,
 
 Once connected, a 10-second measure cycle captures a snapshot, sends `LOCK=1`, speaks the readings with browser speech synthesis, and then sends `LOCK=0`. Serial ingestion continues independently of speech and GitHub API calls. Manual Lock, Speak, and Sync controls are also available. Only one host process can own COM3 at a time: close the Python terminal dashboard and other serial monitors before connecting from the browser.
 
+## ESP32 firmware bundle
+
+The compatible sketch is `firmware/ohm_esp32_console/ohm_esp32_console.ino`; the Windows uploader is `tools/flash_esp32.ps1`. Run the uploader from the repository checkout in PowerShell; its default target is COM3 and it accepts alternate port, board, and Arduino root parameters. It uses an OHM-specific Arduino CLI configuration under `C:\ArduinoLibs`, checks for an installed ESP32 core, installs the required Arduino libraries when absent, compiles, and uploads. It does not stop Python processes, use stale build artifacts, or launch a second serial reader. Close the browser serial connection and any serial monitor before uploading. After upload, open the Vercel console and select the ESP32 in the USB picker.
+
+The sketch infers touch from MAX30105 IR values above 30,000; calibrate that threshold against the actual sensor and placement. The MQ-135 ADC is mapped to the requested 300–350 display range, which is not a calibrated or regulatory AQI measurement. The sketch currently does not calculate SpO₂ and intentionally reports it as unavailable, so the console shows `--`.
+
 ## GitHub snapshot sync
 
 The optional browser sync writes the root `telemetry.json` on branch `main` through the GitHub Contents API. Enable auto-sync in Settings to publish each locked snapshot, or use Sync GitHub manually. The fine-grained personal access token must be scoped to this repository with **Contents: Read and write** permission.
 
 The token remains only in the current page session: it is not stored in local storage, cookies, source code, or logs. Reloading the page clears it. Configure the repository, branch, and path in Settings; the defaults are `sarojpalji85-debug/ohm-sensor`, `main`, and `telemetry.json`. Do not paste the token into chat or commit it.
 
-Published snapshots include `device`, `port`, `bpm`, `spo2`, `temp_f`, `aqi`, `touch`, `lock`, and UTC `updated_at`. Display and sync bounds are BPM 60–100 when touched, AQI 300–350, and temperature 82–98 °F. The ESP32 owns its 50-start touch ramp. SpO₂ is shown and published only when touch is active; otherwise it is `--` in the UI and `null` in the JSON.
+Published snapshots include `device`, `port`, `bpm`, `spo2`, `temp_f`, `aqi`, `touch`, `lock`, and UTC `updated_at`. Display and sync bounds are BPM 60–100 when touched, AQI 300–350, and temperature 82–98 °F. The firmware reports detected MAX30105 beats and does not synthesize a startup BPM. SpO₂ is shown and published only when touch is active; otherwise it is `--` in the UI and `null` in the JSON.
 
 ## Deployment and verification
 
