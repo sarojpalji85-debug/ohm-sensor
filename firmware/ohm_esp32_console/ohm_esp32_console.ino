@@ -51,6 +51,8 @@ unsigned long lastTempReq = 0;
 unsigned long lastSerial = 0;
 unsigned long lastOled = 0;
 uint32_t lastIrValue = 0;
+uint32_t lastRedValue = 0;
+uint32_t validBeatCount = 0;
 float lastTempF = NAN;
 String serialRxLine;
 
@@ -148,6 +150,7 @@ void clearPulseReadings() {
   samplesSinceSpo2Update = 0;
   spo2Estimate = NAN;
   lastBeat = 0;
+  validBeatCount = 0;
   for (byte index = 0; index < RATE_SIZE; index++) rates[index] = 0;
 }
 
@@ -186,6 +189,7 @@ float estimateSpO2() {
 
 void processPulseSample(uint32_t redValue, uint32_t irValue) {
   lastPpgSampleMs = millis();
+  lastRedValue = redValue;
   lastIrValue = irValue;
   touchDetected = maxOk && irValue > FINGER_IR_THRESHOLD;
   if (!touchDetected) {
@@ -199,6 +203,7 @@ void processPulseSample(uint32_t redValue, uint32_t irValue) {
       unsigned long delta = beatTime - lastBeat;
       beatsPerMinute = delta > 0 ? 60.0f / (delta / 1000.0f) : 0;
       if (beatsPerMinute < 255 && beatsPerMinute > 20) {
+        validBeatCount++;
         rates[rateSpot++] = (byte)beatsPerMinute;
         rateSpot %= RATE_SIZE;
         if (rateCount < RATE_SIZE) rateCount++;
@@ -308,6 +313,7 @@ void loop() {
   if (!lastPpgSampleMs || now - lastPpgSampleMs > 500) {
     if (touchDetected || rateCount || spo2SampleCount) clearPulseReadings();
     touchDetected = false;
+    lastRedValue = 0;
     lastIrValue = 0;
   }
 
@@ -341,14 +347,18 @@ void loop() {
     String tempValue = isnan(lastTempF) ? String("--.-") : String(lastTempF, 1);
     String ecgValue = leadOff ? String("OFF") : String(ecgRaw);
     Serial.printf(
-      "DEVICE=OHM-ESP32|BPM=%s|SPO2=%s|TEMP_F=%s|AQI=%d|TOUCH=%d|LOCK=%d|ECG=%s|IR=%lu\n",
+      "DEVICE=OHM-ESP32|MAX30105_OK=%d|BPM=%s|SPO2=%s|SPO2_SAMPLES=%u|BEATS=%lu|TEMP_F=%s|AQI=%d|TOUCH=%d|LOCK=%d|ECG=%s|RED=%lu|IR=%lu\n",
+      maxOk ? 1 : 0,
       bpmValue.c_str(),
       spo2Value.c_str(),
+      spo2SampleCount,
+      (unsigned long)validBeatCount,
       tempValue.c_str(),
       aqiValue,
       touchDetected ? 1 : 0,
       oledLocked ? 1 : 0,
       ecgValue.c_str(),
+      (unsigned long)lastRedValue,
       (unsigned long)lastIrValue
     );
   }

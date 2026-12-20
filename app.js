@@ -39,8 +39,14 @@ const EMPTY_STATE = {
   touch: false,
   lock: 0,
   updated_at: "",
+  max30105_ok: null,
+  red: null,
+  ir: null,
+  beats: null,
+  spo2_samples: null,
 };
 
+const MEASURE_INTERVAL_MS = 15_000;
 const serialAvailable = window.isSecureContext && "serial" in navigator;
 let serialPort = null;
 let serialReader = null;
@@ -161,11 +167,22 @@ function render() {
   elements.aqi.textContent = aqi === null ? "--" : String(aqi);
 
   const originHint = source === "repo" ? "Repository snapshot · fallback only" : "USB sensor";
-  elements.bpmHint.textContent = state.touch
-    ? (bpm === null ? "Touch detected · waiting for valid beats" : `${originHint} · display range 60–100`)
-    : (source === "serial" && lastFrameAt ? "TOUCH=0 · check finger placement and IR in log" : "Waiting for touch sensor");
+  const sensorMissing = source === "serial" && state.max30105_ok === false;
+  const irValue = parseNumber(state.ir);
+  const beatCount = parseNumber(state.beats) ?? 0;
+  elements.bpmHint.textContent = sensorMissing
+    ? "MAX30105 not detected · check sensor wiring"
+    : state.touch
+    ? (bpm === null ? `Touch detected · ${beatCount} valid beats` : `${originHint} · display range 60–100`)
+    : (source === "serial" && lastFrameAt ? `TOUCH=0 · IR ${irValue ?? "--"} · check finger placement` : "Waiting for touch sensor");
   elements.spo2Hint.textContent = state.touch
-    ? (spo2 === null ? "Estimating · experimental, not medical-grade" : "Experimental estimate · not medical-grade")
+    ? (spo2 !== null
+      ? "Experimental estimate · not medical-grade"
+      : source === "serial" && Number(state.spo2_samples) < 100
+        ? `Collecting red/IR samples ${Number(state.spo2_samples) || 0}/100`
+        : source === "serial"
+          ? "No valid red/IR ratio · reposition finger"
+          : "Estimating · experimental, not medical-grade")
     : "Touch required · estimate unavailable";
 
   elements.connect.disabled = !serialAvailable || serialConnected;
@@ -190,6 +207,11 @@ function parseFrame(line) {
 
 function applyFrame(values) {
   if (values.DEVICE) liveState.device = values.DEVICE;
+  if (values.MAX30105_OK !== undefined) liveState.max30105_ok = isEnabled(values.MAX30105_OK);
+  if (values.RED !== undefined) liveState.red = parseNumber(values.RED);
+  if (values.IR !== undefined) liveState.ir = parseNumber(values.IR);
+  if (values.BEATS !== undefined) liveState.beats = parseNumber(values.BEATS);
+  if (values.SPO2_SAMPLES !== undefined) liveState.spo2_samples = parseNumber(values.SPO2_SAMPLES);
   if (values.TOUCH !== undefined) liveState.touch = isEnabled(values.TOUCH);
   if (values.BPM !== undefined) {
     const bpm = parseNumber(values.BPM);
@@ -229,7 +251,7 @@ async function connectUSB() {
     liveState = { ...EMPTY_STATE, port: "Web Serial" };
     fallbackState = null;
     lastFrameAt = 0;
-    nextCycleAt = Date.now() + 10_000;
+    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", `Connected at ${baudRate} baud. Waiting for telemetry frames.`);
     render();
     serialReadTask = readSerial(port);
@@ -320,7 +342,7 @@ async function lockOLED() {
     await sendCommand("LOCK=1");
     isLocked = true;
     lockedSnapshot = makeSnapshot(liveState, true);
-    nextCycleAt = Date.now() + 10_000;
+    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", "Locked telemetry snapshot captured.");
     render();
     return lockedSnapshot;
@@ -345,7 +367,7 @@ async function unlockOLED() {
   } finally {
     isLocked = false;
     lockedSnapshot = null;
-    nextCycleAt = Date.now() + 10_000;
+    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     render();
   }
 }
@@ -393,7 +415,7 @@ async function runAutomaticCycle() {
     if (serialPort && isLocked) await unlockOLED();
   } finally {
     cycleRunning = false;
-    nextCycleAt = Date.now() + 10_000;
+    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
   }
 }
 
@@ -567,7 +589,7 @@ elements.lock.addEventListener("click", async () => {
     if (serialPort && isLocked) await unlockOLED();
   } finally {
     cycleRunning = false;
-    nextCycleAt = Date.now() + 10_000;
+    nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     render();
   }
 });

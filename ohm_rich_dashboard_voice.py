@@ -26,7 +26,7 @@ except ImportError:
 
 PORT = os.environ.get("OHM_PORT", "COM3")
 BAUD = int(os.environ.get("OHM_BAUD", "115200"))
-MEASURE_SECONDS = 10.0
+MEASURE_SECONDS = 15.0
 VOICE_ENABLED = os.environ.get("OHM_VOICE", "1") != "0"
 
 _console = Console() if Console is not None else None
