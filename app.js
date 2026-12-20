@@ -166,7 +166,7 @@ function render() {
 
   elements.connect.disabled = !serialAvailable || serialConnected;
   elements.disconnect.disabled = !serialConnected;
-  elements.lock.disabled = !serialConnected;
+  elements.lock.disabled = !serialConnected || cycleRunning;
   elements.lock.textContent = isLocked ? "Unlock OLED" : "Lock OLED";
   elements.speak.disabled = !hasData;
   elements.sync.disabled = !hasData || syncInProgress;
@@ -296,7 +296,7 @@ function makeSnapshot(state = liveState, locked = isLocked) {
   return {
     device: state.device || "OHM-ESP32",
     port: serialPort ? "Web Serial" : (state.port || "Repository snapshot"),
-    bpm: bounded(state.bpm, 60, 100),
+    bpm: state.touch ? bounded(state.bpm, 60, 100) : null,
     spo2: state.touch ? parseNumber(state.spo2) : null,
     temp_f: bounded(state.temp_f, 82, 98, 1),
     aqi: bounded(state.aqi, 300, 350),
@@ -383,15 +383,7 @@ async function runAutomaticCycle() {
   try {
     const snapshot = await lockOLED();
     if (!snapshot) return;
-
-    const speechTask = speakSnapshot(snapshot);
-    if (elements.autoSync.checked) {
-      void syncSnapshot(snapshot);
-    } else {
-      log("sync", "Auto-sync is off; snapshot remains local to this session.");
-    }
-    await speechTask;
-    await unlockOLED();
+    await speakAndRelease(snapshot);
   } catch (error) {
     log("error", `Locked cycle failed: ${error.message}`);
     if (serialPort && isLocked) await unlockOLED();
@@ -399,6 +391,16 @@ async function runAutomaticCycle() {
     cycleRunning = false;
     nextCycleAt = Date.now() + 10_000;
   }
+}
+
+async function speakAndRelease(snapshot) {
+  if (elements.autoSync.checked) {
+    void syncSnapshot(snapshot);
+  } else {
+    log("sync", "Auto-sync is off; snapshot remains local to this session.");
+  }
+  await speakSnapshot(snapshot);
+  if (serialPort && isLocked) await unlockOLED();
 }
 
 function encodeBase64(text) {
@@ -549,8 +551,20 @@ elements.disconnect.addEventListener("click", disconnectUSB);
 elements.lock.addEventListener("click", async () => {
   if (isLocked) {
     await unlockOLED();
-  } else {
-    await lockOLED();
+    return;
+  }
+  if (cycleRunning) return;
+  cycleRunning = true;
+  try {
+    const snapshot = await lockOLED();
+    if (snapshot) await speakAndRelease(snapshot);
+  } catch (error) {
+    log("error", `Manual lock cycle failed: ${error.message}`);
+    if (serialPort && isLocked) await unlockOLED();
+  } finally {
+    cycleRunning = false;
+    nextCycleAt = Date.now() + 10_000;
+    render();
   }
 });
 elements.speak.addEventListener("click", () => {
