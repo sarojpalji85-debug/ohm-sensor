@@ -306,10 +306,12 @@ function render() {
   elements.spo2Hint.textContent = state.touch
     ? (spo2 !== null
       ? "Experimental estimate · not medical-grade"
-      : source === "serial" && Number(state.spo2_samples) < 100
-        ? `Collecting red/IR samples ${Number(state.spo2_samples) || 0}/100`
+      : source === "serial" && Number(state.spo2_samples) < 200
+        ? `Collecting red/IR samples ${Number(state.spo2_samples) || 0}/200`
         : source === "serial"
-          ? "No valid red/IR ratio · reposition finger"
+          ? state.bpm !== null
+            ? "BPM detected · waiting for a valid red/IR estimate"
+            : "No valid red/IR ratio · reposition finger"
           : "Estimating · experimental, not medical-grade")
     : "Touch required · estimate unavailable";
 

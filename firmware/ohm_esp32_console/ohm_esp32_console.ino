@@ -17,7 +17,7 @@
 
 const long FINGER_IR_THRESHOLD = 30000;
 const byte RATE_SIZE = 4;
-const byte SPO2_WINDOW_SIZE = 100;
+const byte SPO2_WINDOW_SIZE = 200;
 const byte SPO2_UPDATE_SAMPLES = 25;
 
 U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
@@ -285,7 +285,7 @@ void setup() {
 
   maxOk = particleSensor.begin(Wire, 100000);
   if (maxOk) {
-    particleSensor.setup(0x1F, 4, 2, 100, 411, 4096);
+    particleSensor.setup(0x1F, 1, 2, 100, 411, 4096);
     particleSensor.setPulseAmplitudeRed(0x1F);
     particleSensor.setPulseAmplitudeIR(0x2A);
   }
