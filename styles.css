@@ -32,6 +32,28 @@ button { color: inherit; }
 
 .shell { width: min(100%, 1120px); margin: 0 auto; }
 
+.startup-splash {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgb(46 160 67 / 14%), transparent 28rem),
+    #0b0f14;
+  opacity: 1;
+  transition: opacity .4s ease, visibility .4s ease;
+}
+.startup-splash.is-exiting { visibility: hidden; opacity: 0; pointer-events: none; }
+.splash-content { display: grid; justify-items: center; padding: 2rem; text-align: center; }
+.splash-mark { display: grid; width: 4.25rem; height: 4.25rem; place-items: center; margin-bottom: 1.5rem; border: 1px solid #315040; border-radius: 1.25rem; background: #14251b; color: var(--green); font-size: 2.2rem; font-weight: 850; box-shadow: 0 0 3rem rgb(46 160 67 / 12%); }
+.splash-school { margin: 0 0 .85rem; color: #aab8ca; font-size: clamp(.8rem, 2vw, 1rem); font-weight: 760; letter-spacing: .22em; }
+.splash-title { margin: 0; color: #e6edf3; font-size: clamp(2rem, 7vw, 3.5rem); letter-spacing: -.05em; }
+.startup-splash.is-project .splash-title { color: var(--green); transform: translateY(-.08rem); }
+.splash-caption { margin: .55rem 0 1.5rem; color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .18em; }
+.splash-loader { width: 1.35rem; height: 1.35rem; border: 2px solid #344256; border-top-color: var(--green); border-radius: 50%; animation: splash-spin .8s linear infinite; }
+@keyframes splash-spin { to { transform: rotate(360deg); } }
+
 .topbar, .toolbar, .section-heading, .console-heading, .settings-heading {
   display: flex;
   align-items: center;
@@ -199,4 +221,9 @@ button:disabled { opacity: .43; cursor: not-allowed; }
   .token-field, .check-setting { grid-column: 1 / -1; }
   .page-footer { flex-direction: column; gap: .25rem; }
   .event-log li { grid-template-columns: 3.6rem 3.6rem minmax(0, 1fr); font-size: .62rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .startup-splash { transition: none; }
+  .splash-loader { animation: none; }
 }

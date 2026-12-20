@@ -1,4 +1,7 @@
 const elements = {
+  startupSplash: document.querySelector("#startup-splash"),
+  splashTitle: document.querySelector("#splash-title"),
+  splashCaption: document.querySelector("#splash-caption"),
   connect: document.querySelector("#connect-button"),
   disconnect: document.querySelector("#disconnect-button"),
   lock: document.querySelector("#lock-button"),
@@ -77,6 +80,19 @@ let ecgStreamStartedAt = 0;
 let lastEcgStreamRequestAt = 0;
 let ecgStreamWriteErrorLogged = false;
 let ecgDrawPending = false;
+
+function showStartupSplash() {
+  const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  window.setTimeout(() => {
+    elements.startupSplash.classList.add("is-project");
+    elements.splashTitle.textContent = "OHM Sensor";
+    elements.splashCaption.textContent = "HARDWARE CONSOLE";
+  }, reducedMotion ? 0 : 900);
+  window.setTimeout(() => {
+    elements.startupSplash.classList.add("is-exiting");
+    window.setTimeout(() => elements.startupSplash.remove(), reducedMotion ? 0 : 400);
+  }, reducedMotion ? 700 : 2_200);
+}
 
 function log(kind, message) {
   const entry = document.createElement("li");
@@ -757,6 +773,7 @@ if (serialAvailable) {
 }
 
 log("system", serialAvailable ? "Console ready. Connect USB to begin live serial monitoring." : "Web Serial is unavailable in this browser context.");
+showStartupSplash();
 render();
 scheduleECGDraw();
 void refreshRepositorySnapshot();

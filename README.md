@@ -2,6 +2,8 @@
 
 The OHM Hardware Console is a static, dark-mode telemetry application for pairing a desktop browser directly with an OHM ESP32 over USB serial. Live USB frames are authoritative. Repository snapshots are a clearly labeled fallback shown only while USB serial is disconnected or unavailable.
 
+On startup, a brief splash displays **ST JOSEPH COLLEGE**, then **OHM Sensor**, before revealing the console.
+
 ## Architecture and data sources
 
 The browser opens the user-selected serial port with Web Serial at the configured baud rate, defaulting to 115200 baud. It parses newline-delimited frames continuously without waiting for speech or GitHub requests. Supported browsers are desktop Chrome, Edge, and Opera over HTTPS or localhost. The published Vercel site is served over HTTPS.
