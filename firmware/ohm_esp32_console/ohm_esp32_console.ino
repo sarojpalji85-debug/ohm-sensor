@@ -30,6 +30,8 @@ bool oledLocked = false;
 bool maxOk = false;
 bool tempOk = false;
 bool touchDetected = false;
+bool ecgStreamEnabled = false;
+bool ecgLeadOff = true;
 uint8_t activeOledAddr = 0;
 
 byte rates[RATE_SIZE] = {};
@@ -49,7 +51,9 @@ unsigned long lastDashBpmMs = 0;
 unsigned long lastPpgSampleMs = 0;
 unsigned long lastTempReq = 0;
 unsigned long lastSerial = 0;
+unsigned long lastEcgSample = 0;
 unsigned long lastOled = 0;
+int lastEcgRaw = 0;
 uint32_t lastIrValue = 0;
 uint32_t lastRedValue = 0;
 uint32_t validBeatCount = 0;
@@ -249,6 +253,8 @@ void pollSerialCommands() {
             lastDashBpmMs = millis();
           }
         }
+      } else if (serialRxLine.startsWith("ECG_STREAM=")) {
+        ecgStreamEnabled = serialRxLine.substring(11) == "1";
       }
       serialRxLine = "";
     } else if (serialRxLine.length() < 48) {
@@ -298,8 +304,8 @@ void setup() {
 void loop() {
   pollSerialCommands();
 
-  bool leadOff = digitalRead(LO_PLUS_PIN) == HIGH || digitalRead(LO_MINUS_PIN) == HIGH;
-  int ecgRaw = leadOff ? 0 : analogRead(ECG_OUTPUT_PIN);
+  ecgLeadOff = digitalRead(LO_PLUS_PIN) == HIGH || digitalRead(LO_MINUS_PIN) == HIGH;
+  lastEcgRaw = ecgLeadOff ? 0 : analogRead(ECG_OUTPUT_PIN);
   if (maxOk) {
     particleSensor.check();
     while (particleSensor.available()) {
@@ -310,6 +316,11 @@ void loop() {
     }
   }
   unsigned long now = millis();
+  if (ecgStreamEnabled && now - lastEcgSample >= 10) {
+    lastEcgSample = now;
+    if (ecgLeadOff) Serial.println("ECG_SAMPLE=OFF");
+    else Serial.printf("ECG_SAMPLE=%d\n", lastEcgRaw);
+  }
   if (!lastPpgSampleMs || now - lastPpgSampleMs > 500) {
     if (touchDetected || rateCount || spo2SampleCount) clearPulseReadings();
     touchDetected = false;
@@ -345,7 +356,7 @@ void loop() {
       ? String(spo2Estimate, 0)
       : String("--");
     String tempValue = isnan(lastTempF) ? String("--.-") : String(lastTempF, 1);
-    String ecgValue = leadOff ? String("OFF") : String(ecgRaw);
+    String ecgValue = ecgLeadOff ? String("OFF") : String(lastEcgRaw);
     Serial.printf(
       "DEVICE=OHM-ESP32|MAX30105_OK=%d|BPM=%s|SPO2=%s|SPO2_SAMPLES=%u|BEATS=%lu|TEMP_F=%s|AQI=%d|TOUCH=%d|LOCK=%d|ECG=%s|RED=%lu|IR=%lu\n",
       maxOk ? 1 : 0,

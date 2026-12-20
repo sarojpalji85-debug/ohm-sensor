@@ -74,7 +74,7 @@
           </label>
           <label class="check-setting">
             <input id="auto-sync-setting" type="checkbox">
-            <span>Sync each 10-second locked snapshot</span>
+            <span>Sync each 15-second locked snapshot</span>
           </label>
         </div>
       </section>
@@ -113,6 +113,20 @@
             <p class="vital-hint">Environmental sensor</p>
           </article>
         </div>
+
+        <section class="ecg-section" aria-labelledby="ecg-heading">
+          <div class="ecg-heading">
+            <div>
+              <p class="eyebrow">USB LIVE SIGNAL</p>
+              <h2 id="ecg-heading">ECG waveform</h2>
+            </div>
+            <span id="ecg-status" class="ecg-status" aria-live="polite">Connect USB to view raw ECG samples</span>
+          </div>
+          <div class="ecg-chart-wrap">
+            <canvas id="ecg-canvas" role="img" aria-label="Live raw ECG analog signal trace; not for diagnosis"></canvas>
+          </div>
+          <p class="ecg-note">Raw ESP32 ADC signal, auto-scaled · display only, not a medical-grade ECG or diagnostic tool.</p>
+        </section>
       </section>
 
       <section class="console-section" aria-labelledby="console-heading">

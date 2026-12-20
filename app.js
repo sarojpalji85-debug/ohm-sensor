@@ -19,6 +19,8 @@ const elements = {
   spo2Hint: document.querySelector("#spo2-hint"),
   temp: document.querySelector("#temp-reading"),
   aqi: document.querySelector("#aqi-reading"),
+  ecgCanvas: document.querySelector("#ecg-canvas"),
+  ecgStatus: document.querySelector("#ecg-status"),
   eventLog: document.querySelector("#event-log"),
   logCount: document.querySelector("#log-count"),
   baud: document.querySelector("#baud-setting"),
@@ -47,6 +49,7 @@ const EMPTY_STATE = {
 };
 
 const MEASURE_INTERVAL_MS = 15_000;
+const ECG_BUFFER_SIZE = 400;
 const serialAvailable = window.isSecureContext && "serial" in navigator;
 let serialPort = null;
 let serialReader = null;
@@ -66,6 +69,10 @@ let lastFrameAt = 0;
 let lastFallbackUpdatedAt = "";
 let lastSnapshotError = "";
 let logEntries = 0;
+const ecgSamples = [];
+let ecgLeadsConnected = false;
+let lastEcgSampleAt = 0;
+let ecgDrawPending = false;
 
 function log(kind, message) {
   const entry = document.createElement("li");
@@ -88,6 +95,117 @@ function log(kind, message) {
     elements.eventLog.lastElementChild.remove();
   }
   elements.logCount.textContent = `${logEntries} EVENT${logEntries === 1 ? "" : "S"}`;
+}
+
+function updateECGStatus() {
+  const age = Date.now() - lastEcgSampleAt;
+  let message = "Connect USB to view raw ECG samples";
+  let live = false;
+  if (source === "serial" && !lastEcgSampleAt) {
+    message = "Waiting for ECG stream · reconnect with updated firmware";
+  } else if (source === "serial" && age > 750) {
+    message = "No recent ECG samples";
+  } else if (source === "serial" && !ecgLeadsConnected) {
+    message = "LEADS OFF · attach the ECG leads";
+  } else if (source === "serial") {
+    message = "LIVE · raw ADC · rolling trace";
+    live = true;
+  }
+  elements.ecgStatus.textContent = message;
+  elements.ecgStatus.dataset.live = String(live);
+}
+
+function drawECGChart() {
+  const canvas = elements.ecgCanvas;
+  const bounds = canvas.getBoundingClientRect();
+  const pixelRatio = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(bounds.width * pixelRatio));
+  const height = Math.max(1, Math.round(bounds.height * pixelRatio));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const context = canvas.getContext("2d");
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  context.clearRect(0, 0, bounds.width, bounds.height);
+  context.fillStyle = "#0a1017";
+  context.fillRect(0, 0, bounds.width, bounds.height);
+
+  context.strokeStyle = "#1d2a39";
+  context.lineWidth = 1;
+  for (let index = 1; index < 5; index++) {
+    const y = (bounds.height * index) / 5;
+    context.beginPath();
+    context.moveTo(0, y);
+    context.lineTo(bounds.width, y);
+    context.stroke();
+  }
+  for (let index = 1; index < 8; index++) {
+    const x = (bounds.width * index) / 8;
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.lineTo(x, bounds.height);
+    context.stroke();
+  }
+
+  if (ecgSamples.length < 2) {
+    context.fillStyle = "#75869b";
+    context.font = "12px system-ui, sans-serif";
+    context.fillText("No live ECG samples", 14, bounds.height / 2);
+    return;
+  }
+
+  const minimum = Math.min(...ecgSamples);
+  const maximum = Math.max(...ecgSamples);
+  const padding = Math.max((maximum - minimum) * 0.15, 8);
+  const low = Math.max(0, minimum - padding);
+  const high = Math.min(4095, maximum + padding);
+  const range = Math.max(1, high - low);
+  const inset = 8;
+  context.strokeStyle = "#7ee787";
+  context.lineWidth = 1.7;
+  context.lineJoin = "round";
+  context.beginPath();
+  ecgSamples.forEach((sample, index) => {
+    const x = inset + ((bounds.width - inset * 2) * index) / (ecgSamples.length - 1);
+    const y = bounds.height - inset - ((sample - low) / range) * (bounds.height - inset * 2);
+    if (index === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  });
+  context.stroke();
+}
+
+function scheduleECGDraw() {
+  if (ecgDrawPending) return;
+  ecgDrawPending = true;
+  window.requestAnimationFrame(() => {
+    ecgDrawPending = false;
+    drawECGChart();
+  });
+}
+
+function resetECG() {
+  ecgSamples.length = 0;
+  ecgLeadsConnected = false;
+  lastEcgSampleAt = 0;
+  scheduleECGDraw();
+}
+
+function receiveECGSample(value) {
+  if (value.toUpperCase() === "OFF") {
+    lastEcgSampleAt = Date.now();
+    ecgLeadsConnected = false;
+    ecgSamples.length = 0;
+  } else {
+    const sample = parseNumber(value);
+    if (sample === null || sample < 0 || sample > 4095) return;
+    lastEcgSampleAt = Date.now();
+    ecgLeadsConnected = true;
+    ecgSamples.push(sample);
+    if (ecgSamples.length > ECG_BUFFER_SIZE) ecgSamples.shift();
+  }
+  updateECGStatus();
+  scheduleECGDraw();
 }
 
 function isEnabled(value) {
@@ -191,6 +309,7 @@ function render() {
   elements.lock.textContent = isLocked ? "Unlock OLED" : "Lock OLED";
   elements.speak.disabled = !hasData;
   elements.sync.disabled = !hasData || syncInProgress;
+  updateECGStatus();
 }
 
 function parseFrame(line) {
@@ -232,9 +351,15 @@ function applyFrame(values) {
 }
 
 function handleSerialLine(line) {
-  if (!line.trim()) return;
-  log("serial", line);
-  const values = parseFrame(line);
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  const ecgSample = trimmed.match(/^ECG_SAMPLE=(.*)$/i);
+  if (ecgSample) {
+    receiveECGSample(ecgSample[1]);
+    return;
+  }
+  log("serial", trimmed);
+  const values = parseFrame(trimmed);
   if (!Object.keys(values).length) return;
   applyFrame(values);
   render();
@@ -251,10 +376,12 @@ async function connectUSB() {
     liveState = { ...EMPTY_STATE, port: "Web Serial" };
     fallbackState = null;
     lastFrameAt = 0;
+    resetECG();
     nextCycleAt = Date.now() + MEASURE_INTERVAL_MS;
     log("usb", `Connected at ${baudRate} baud. Waiting for telemetry frames.`);
     render();
     serialReadTask = readSerial(port);
+    void sendCommand("ECG_STREAM=1").catch((error) => log("error", `Could not enable ECG stream: ${error.message}`));
   } catch (error) {
     if (error.name !== "NotFoundError") {
       log("error", `USB connection failed: ${error.message}`);
@@ -295,6 +422,7 @@ async function readSerial(port) {
       isLocked = false;
       lockedSnapshot = null;
       source = "none";
+      resetECG();
       try {
         await port.close();
       } catch (error) {
@@ -537,6 +665,11 @@ async function disconnectUSB() {
   if (!serialPort) return;
   const port = serialPort;
   closingSerial = true;
+  try {
+    await sendCommand("ECG_STREAM=0");
+  } catch (error) {
+    log("error", `Could not stop ECG stream: ${error.message}`);
+  }
   if (isLocked) {
     try {
       await sendCommand("LOCK=0");
@@ -567,6 +700,7 @@ async function disconnectUSB() {
   lockedSnapshot = null;
   lastFrameAt = 0;
   source = "none";
+  resetECG();
   log("usb", "Disconnected from USB serial.");
   render();
   await refreshRepositorySnapshot();
@@ -629,7 +763,9 @@ if (serialAvailable) {
 
 log("system", serialAvailable ? "Console ready. Connect USB to begin live serial monitoring." : "Web Serial is unavailable in this browser context.");
 render();
+scheduleECGDraw();
 void refreshRepositorySnapshot();
+window.addEventListener("resize", scheduleECGDraw);
 window.setInterval(() => {
   if (serialPort && !isLocked && !cycleRunning && Date.now() >= nextCycleAt) {
     void runAutomaticCycle();
