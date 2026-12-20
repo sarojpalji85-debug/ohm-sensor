@@ -1,0 +1,11 @@
+{
+  "device": "OHM-ESP32",
+  "port": "COM3",
+  "bpm": 72,
+  "spo2": 98,
+  "temp_f": 89.6,
+  "aqi": 325,
+  "touch": true,
+  "lock": 1,
+  "updated_at": "2026-12-20T04:39:00Z"
+}
